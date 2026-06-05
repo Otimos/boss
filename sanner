@@ -1,0 +1,374 @@
+--[[
+    ╔══════════════════════════════════════════════╗
+    ║       OTIMOS - BOSS SCANNER v1.0             ║
+    ║   Mostra nomes reais dos bosses no mapa      ║
+    ╚══════════════════════════════════════════════╝
+
+    Como usar:
+    1. Execute o script
+    2. Clique em "SCAN AGORA" para varrer o workspace
+    3. Todos os mobs/bosses encontrados aparecem na lista
+    4. O nome real (após "] ") é o que você usa no AutoFarm
+]]
+
+local Players = game:GetService("Players")
+local LP      = Players.LocalPlayer
+
+-- ==========================================
+--   FUNÇÃO DE SCAN — varre EnemyService
+-- ==========================================
+local function scanEnemies()
+    local results = {}
+    local seen    = {}  -- evita duplicatas de nome
+
+    local ES = workspace:FindFirstChild("EnemyService")
+    if not ES then
+        -- Tenta nomes alternativos comuns
+        ES = workspace:FindFirstChild("Enemies")
+            or workspace:FindFirstChild("Mobs")
+            or workspace:FindFirstChild("NPCs")
+    end
+
+    -- Se não encontrou pasta dedicada, varre o workspace todo
+    local container = ES or workspace
+
+    for _, model in ipairs(container:GetDescendants()) do
+        if model:IsA("Model") then
+            local hum = model:FindFirstChildOfClass("Humanoid")
+            if hum then
+                local fullName = model.Name
+                -- Extrai nome real: "[Lv.4000] Frost Minion" → "Frost Minion"
+                local realName = fullName:match("%]%s*(.+)$") or fullName
+                -- Extrai nível se existir
+                local level    = fullName:match("%[Lv%.?(%d+)%]") or "?"
+
+                local key = realName:lower()
+                if not seen[key] then
+                    seen[key] = true
+                    -- Tenta detectar se é boss pela vida alta ou pelo nome
+                    local isBoss = (hum.MaxHealth >= 500000)
+                        or realName:lower():find("boss")   ~= nil
+                        or realName:lower():find("niflor") ~= nil
+                        or realName:lower():find("surtrik") ~= nil
+
+                    table.insert(results, {
+                        real  = realName,
+                        full  = fullName,
+                        level = level,
+                        hp    = math.floor(hum.MaxHealth),
+                        boss  = isBoss,
+                    })
+                end
+            end
+        end
+    end
+
+    -- Ordena: bosses primeiro, depois por nome
+    table.sort(results, function(a, b)
+        if a.boss ~= b.boss then return a.boss end
+        return a.real < b.real
+    end)
+
+    return results, (ES ~= nil)
+end
+
+-- ==========================================
+--   GUI
+-- ==========================================
+local function createGUI()
+    local old = LP.PlayerGui:FindFirstChild("BossScannerGUI")
+    if old then old:Destroy() end
+
+    local SG = Instance.new("ScreenGui")
+    SG.Name         = "BossScannerGUI"
+    SG.ResetOnSpawn = false
+    SG.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    SG.Parent       = LP.PlayerGui
+
+    local WIN_W, WIN_H = 300, 480
+
+    local WIN = Instance.new("Frame")
+    WIN.Name             = "Main"
+    WIN.Size             = UDim2.new(0, WIN_W, 0, WIN_H)
+    WIN.Position         = UDim2.new(0.5, -150, 0.1, 0)
+    WIN.BackgroundColor3 = Color3.fromRGB(8, 8, 18)
+    WIN.BorderSizePixel  = 0
+    WIN.Active           = true
+    WIN.Draggable        = true
+    WIN.ClipsDescendants = true
+    WIN.Parent           = SG
+    Instance.new("UICorner", WIN).CornerRadius = UDim.new(0, 12)
+    local ws = Instance.new("UIStroke", WIN)
+    ws.Color = Color3.fromRGB(200, 80, 255); ws.Thickness = 2
+
+    -- HEADER
+    local Header = Instance.new("Frame")
+    Header.Size             = UDim2.new(1, 0, 0, 46)
+    Header.BackgroundColor3 = Color3.fromRGB(80, 10, 140)
+    Header.BorderSizePixel  = 0
+    Header.Parent           = WIN
+    Instance.new("UICorner", Header).CornerRadius = UDim.new(0, 12)
+    local hfix = Instance.new("Frame")
+    hfix.Size             = UDim2.new(1,0,0,12)
+    hfix.Position         = UDim2.new(0,0,1,-12)
+    hfix.BackgroundColor3 = Color3.fromRGB(80,10,140)
+    hfix.BorderSizePixel  = 0
+    hfix.Parent           = Header
+
+    local Title = Instance.new("TextLabel")
+    Title.Size             = UDim2.new(1,-44,1,0)
+    Title.Position         = UDim2.new(0,12,0,0)
+    Title.BackgroundTransparency = 1
+    Title.Text             = "🔍  BOSS SCANNER"
+    Title.TextColor3       = Color3.fromRGB(255,255,255)
+    Title.TextScaled       = true
+    Title.Font             = Enum.Font.GothamBold
+    Title.TextXAlignment   = Enum.TextXAlignment.Left
+    Title.Parent           = Header
+
+    -- Botão fechar
+    local CloseBtn = Instance.new("TextButton")
+    CloseBtn.Size             = UDim2.new(0,28,0,28)
+    CloseBtn.Position         = UDim2.new(1,-34,0,9)
+    CloseBtn.BackgroundColor3 = Color3.fromRGB(180,30,30)
+    CloseBtn.Text             = "✕"
+    CloseBtn.TextColor3       = Color3.fromRGB(255,255,255)
+    CloseBtn.TextScaled       = true
+    CloseBtn.Font             = Enum.Font.GothamBold
+    CloseBtn.Parent           = Header
+    Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0,6)
+    CloseBtn.MouseButton1Click:Connect(function() SG:Destroy() end)
+
+    -- STATUS
+    local StatusLbl = Instance.new("TextLabel")
+    StatusLbl.Size             = UDim2.new(1,-16,0,18)
+    StatusLbl.Position         = UDim2.new(0,8,0,52)
+    StatusLbl.BackgroundTransparency = 1
+    StatusLbl.Text             = "Clique em SCAN para varrer o mapa"
+    StatusLbl.TextColor3       = Color3.fromRGB(160,160,160)
+    StatusLbl.TextScaled       = true
+    StatusLbl.Font             = Enum.Font.Gotham
+    StatusLbl.TextXAlignment   = Enum.TextXAlignment.Left
+    StatusLbl.Parent           = WIN
+
+    -- BOTÃO SCAN
+    local ScanBtn = Instance.new("TextButton")
+    ScanBtn.Size             = UDim2.new(1,-16,0,36)
+    ScanBtn.Position         = UDim2.new(0,8,0,74)
+    ScanBtn.BackgroundColor3 = Color3.fromRGB(120,20,200)
+    ScanBtn.Text             = "🔍  SCAN AGORA"
+    ScanBtn.TextColor3       = Color3.fromRGB(255,255,255)
+    ScanBtn.TextScaled       = true
+    ScanBtn.Font             = Enum.Font.GothamBold
+    ScanBtn.Parent           = WIN
+    Instance.new("UICorner", ScanBtn).CornerRadius = UDim.new(0,8)
+
+    -- CONTADOR
+    local CountLbl = Instance.new("TextLabel")
+    CountLbl.Size             = UDim2.new(1,-16,0,16)
+    CountLbl.Position         = UDim2.new(0,8,0,114)
+    CountLbl.BackgroundTransparency = 1
+    CountLbl.Text             = ""
+    CountLbl.TextColor3       = Color3.fromRGB(200,150,255)
+    CountLbl.TextScaled       = true
+    CountLbl.Font             = Enum.Font.GothamBold
+    CountLbl.TextXAlignment   = Enum.TextXAlignment.Left
+    CountLbl.Parent           = WIN
+
+    -- AVISO CÓPIA
+    local CopyHint = Instance.new("TextLabel")
+    CopyHint.Size             = UDim2.new(1,-16,0,14)
+    CopyHint.Position         = UDim2.new(0,8,0,130)
+    CopyHint.BackgroundTransparency = 1
+    CopyHint.Text             = "⚠️ Clique no mob para copiar o nome exato"
+    CopyHint.TextColor3       = Color3.fromRGB(255,200,60)
+    CopyHint.TextScaled       = true
+    CopyHint.Font             = Enum.Font.Gotham
+    CopyHint.TextXAlignment   = Enum.TextXAlignment.Left
+    CopyHint.Parent           = WIN
+
+    -- LISTA (SCROLL)
+    local Scroll = Instance.new("ScrollingFrame")
+    Scroll.Size               = UDim2.new(1,-16,0,300)
+    Scroll.Position           = UDim2.new(0,8,0,148)
+    Scroll.BackgroundColor3   = Color3.fromRGB(12,12,24)
+    Scroll.BorderSizePixel    = 0
+    Scroll.ScrollBarThickness = 4
+    Scroll.ScrollBarImageColor3 = Color3.fromRGB(180,80,255)
+    Scroll.CanvasSize         = UDim2.new(0,0,0,0)
+    Scroll.AutomaticCanvasSize= Enum.AutomaticSize.Y
+    Scroll.Parent             = WIN
+    Instance.new("UICorner", Scroll).CornerRadius = UDim.new(0,6)
+
+    local UIList = Instance.new("UIListLayout", Scroll)
+    UIList.Padding   = UDim.new(0,3)
+    UIList.SortOrder = Enum.SortOrder.LayoutOrder
+    local UIPad = Instance.new("UIPadding", Scroll)
+    UIPad.PaddingTop    = UDim.new(0,4)
+    UIPad.PaddingBottom = UDim.new(0,4)
+    UIPad.PaddingLeft   = UDim.new(0,4)
+    UIPad.PaddingRight  = UDim.new(0,4)
+
+    -- Feedback de cópia (aparece brevemente)
+    local CopiedLbl = Instance.new("TextLabel")
+    CopiedLbl.Size             = UDim2.new(1,-16,0,24)
+    CopiedLbl.Position         = UDim2.new(0,8,1,-30)
+    CopiedLbl.BackgroundColor3 = Color3.fromRGB(20,140,60)
+    CopiedLbl.BackgroundTransparency = 1
+    CopiedLbl.Text             = "✅ Nome copiado para o clipboard!"
+    CopiedLbl.TextColor3       = Color3.fromRGB(100,255,150)
+    CopiedLbl.TextScaled       = true
+    CopiedLbl.Font             = Enum.Font.GothamBold
+    CopiedLbl.TextXAlignment   = Enum.TextXAlignment.Center
+    CopiedLbl.TextTransparency = 1
+    CopiedLbl.Parent           = WIN
+
+    local copyTween = nil
+    local function showCopied()
+        if copyTween then copyTween:Cancel() end
+        CopiedLbl.TextTransparency = 0
+        task.delay(1.4, function()
+            CopiedLbl.TextTransparency = 1
+        end)
+    end
+
+    -- Popula a lista com os resultados
+    local function populateList(results)
+        -- Limpa lista anterior
+        for _, c in ipairs(Scroll:GetChildren()) do
+            if c:IsA("TextButton") or c:IsA("Frame") then c:Destroy() end
+        end
+
+        if #results == 0 then
+            local empty = Instance.new("TextLabel")
+            empty.Size             = UDim2.new(1,0,0,40)
+            empty.BackgroundTransparency = 1
+            empty.Text             = "Nenhum mob encontrado no mapa"
+            empty.TextColor3       = Color3.fromRGB(120,120,120)
+            empty.TextScaled       = true
+            empty.Font             = Enum.Font.Gotham
+            empty.LayoutOrder      = 1
+            empty.Parent           = Scroll
+            return
+        end
+
+        local order = 0
+        local lastWasBoss = nil
+
+        for _, mob in ipairs(results) do
+            -- Separador visual entre boss/mob
+            if lastWasBoss ~= mob.boss then
+                local sepLbl = Instance.new("TextLabel")
+                sepLbl.Size             = UDim2.new(1,0,0,20)
+                sepLbl.BackgroundTransparency = 1
+                sepLbl.Text             = mob.boss and "  👑 BOSSES" or "  🔹 MOBS NORMAIS"
+                sepLbl.TextColor3       = mob.boss
+                    and Color3.fromRGB(255,180,30)
+                    or  Color3.fromRGB(100,180,255)
+                sepLbl.TextScaled       = true
+                sepLbl.Font             = Enum.Font.GothamBold
+                sepLbl.TextXAlignment   = Enum.TextXAlignment.Left
+                sepLbl.LayoutOrder      = order
+                sepLbl.Parent           = Scroll
+                order += 1
+                lastWasBoss = mob.boss
+            end
+
+            -- Botão do mob (clique copia nome)
+            local row = Instance.new("TextButton")
+            row.Size             = UDim2.new(1,0,0,44)
+            row.BackgroundColor3 = mob.boss
+                and Color3.fromRGB(30, 18, 8)
+                or  Color3.fromRGB(16, 16, 30)
+            row.BorderSizePixel  = 0
+            row.Text             = ""
+            row.LayoutOrder      = order
+            row.Parent           = Scroll
+            Instance.new("UICorner", row).CornerRadius = UDim.new(0,6)
+            local rs = Instance.new("UIStroke", row)
+            rs.Color = mob.boss
+                and Color3.fromRGB(200,120,20)
+                or  Color3.fromRGB(40,40,70)
+            rs.Thickness = 1
+
+            -- Nome real (grande)
+            local nameLbl = Instance.new("TextLabel")
+            nameLbl.Size             = UDim2.new(1,-12,0,22)
+            nameLbl.Position         = UDim2.new(0,10,0,4)
+            nameLbl.BackgroundTransparency = 1
+            nameLbl.Text             = (mob.boss and "👑 " or "🔹 ") .. mob.real
+            nameLbl.TextColor3       = mob.boss
+                and Color3.fromRGB(255,210,60)
+                or  Color3.fromRGB(220,220,220)
+            nameLbl.TextScaled       = true
+            nameLbl.Font             = Enum.Font.GothamBold
+            nameLbl.TextXAlignment   = Enum.TextXAlignment.Left
+            nameLbl.Parent           = row
+
+            -- Info secundária (HP + nome completo)
+            local infoLbl = Instance.new("TextLabel")
+            infoLbl.Size             = UDim2.new(1,-12,0,16)
+            infoLbl.Position         = UDim2.new(0,10,0,26)
+            infoLbl.BackgroundTransparency = 1
+            infoLbl.Text             = string.format("HP: %s  |  %s",
+                mob.hp > 0 and tostring(mob.hp) or "?",
+                mob.full)
+            infoLbl.TextColor3       = Color3.fromRGB(110,110,140)
+            infoLbl.TextScaled       = true
+            infoLbl.Font             = Enum.Font.Gotham
+            infoLbl.TextXAlignment   = Enum.TextXAlignment.Left
+            infoLbl.Parent           = row
+
+            -- Clique copia o nome real para o clipboard
+            row.MouseButton1Click:Connect(function()
+                pcall(function()
+                    setclipboard(mob.real)
+                end)
+                -- Feedback visual na row
+                local orig = row.BackgroundColor3
+                row.BackgroundColor3 = Color3.fromRGB(20,80,20)
+                task.delay(0.3, function()
+                    row.BackgroundColor3 = orig
+                end)
+                showCopied()
+            end)
+
+            order += 1
+        end
+    end
+
+    -- SCAN ao clicar
+    ScanBtn.MouseButton1Click:Connect(function()
+        ScanBtn.Text = "⏳ Escaneando..."
+        ScanBtn.BackgroundColor3 = Color3.fromRGB(60,10,100)
+        task.wait(0.1)
+
+        local results, foundES = scanEnemies()
+
+        ScanBtn.Text = "🔍  SCAN AGORA"
+        ScanBtn.BackgroundColor3 = Color3.fromRGB(120,20,200)
+
+        local bossCnt = 0
+        local mobCnt  = 0
+        for _, r in ipairs(results) do
+            if r.boss then bossCnt += 1 else mobCnt += 1 end
+        end
+
+        StatusLbl.Text = foundES
+            and "✅ EnemyService encontrado"
+            or  "⚠️ Varrendo workspace completo"
+        CountLbl.Text  = string.format(
+            "👑 %d bosses  •  🔹 %d mobs  •  total: %d",
+            bossCnt, mobCnt, #results)
+
+        populateList(results)
+    end)
+
+    -- Auto-scan ao abrir
+    task.delay(0.5, function()
+        ScanBtn.MouseButton1Click:Fire()
+    end)
+end
+
+createGUI()
+print("✅ OTIMOS Boss Scanner v1.0 carregado!")
